@@ -10,6 +10,9 @@
 
     <script src="https://unpkg.com/@rdkit/rdkit/Dist/RDKit_minimal.js"></script>
 
+    <!-- 3D viewer for the XYZ tab (version pinned) -->
+    <script src="https://cdn.jsdelivr.net/npm/3dmol@2.1.0/build/3Dmol-min.js"></script>
+
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -53,6 +56,39 @@
             border-left: 4px solid #3b82f6;
             color: #1e3a8a;
             margin-bottom: 20px;
+        }
+
+        /* Tabs */
+        .tab-bar {
+            display: flex;
+            gap: 4px;
+            border-bottom: 2px solid #d1d5db;
+            margin-bottom: 15px;
+        }
+        .tab-btn {
+            background: none;
+            border: none;
+            border-bottom: 3px solid transparent;
+            margin-bottom: -2px;
+            padding: 10px 18px;
+            font-size: 1em;
+            font-weight: 600;
+            color: #6b7280;
+            cursor: pointer;
+        }
+        .tab-btn:hover {
+            color: #1f2937;
+        }
+        .tab-btn[aria-selected="true"] {
+            color: #1f2937;
+            border-bottom-color: #1f2937;
+        }
+        .tab-btn:focus-visible {
+            outline: 2px solid #3b82f6;
+            outline-offset: 2px;
+        }
+        .tab-panel[hidden] {
+            display: none;
         }
 
         #composer {
@@ -119,6 +155,12 @@
         .btn-smiles-2d:hover {
             background-color: #c2410c;
         }
+        .btn-xyz-3d {
+            background-color: #0f766e;
+        }
+        .btn-xyz-3d:hover {
+            background-color: #115e59;
+        }
         .btn-clear:hover {
             background-color: #f3f4f6;
         }
@@ -143,6 +185,9 @@
         }
         .status-error {
             color: #dc2626;
+        }
+        .status-warning {
+            color: #b45309;
         }
         
         /* Modernized Output Panel with Copy Action Grid */
@@ -214,65 +259,192 @@
         .info-link:hover {
             text-decoration: underline;
         }
+
+        /* 3D tab */
+        #xyz-input {
+            width: 100%;
+            box-sizing: border-box;
+            font-family: monospace;
+            font-size: 0.95em;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            background-color: #fff;
+            resize: vertical;
+            white-space: pre;
+            overflow-x: auto;
+        }
+        .viewer-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+        .viewer-caption {
+            color: #374151;
+            font-size: 0.95em;
+            word-break: break-word;
+        }
+        .viewer-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .viewer-controls label {
+            font-size: 0.95em;
+            color: #374151;
+            cursor: pointer;
+            user-select: none;
+        }
+        .small-btn {
+            background-color: #f3f4f6;
+            color: #4b5563;
+            border: 1px solid #d1d5db;
+            border-radius: 4px;
+            padding: 6px 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .small-btn:hover {
+            background-color: #e5e7eb;
+            color: #1f2937;
+        }
+        #viewer3d {
+            position: relative;
+            width: 100%;
+            height: 450px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            background-color: #fff;
+            overflow: hidden;
+        }
+        .viewer-empty {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #9ca3af;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        @media (max-width: 640px) {
+            .btn-container {
+                flex-wrap: wrap;
+                gap: 10px;
+            }
+            .calc-btn, .btn-clear {
+                max-width: none;
+                flex: 1 1 100%;
+            }
+        }
     </style>
 </head>
 <body>
 
 <div class="container">
     <h2 class="page-title">2D structure ⇄ SMILES/InChIKey</h2>
-    
-    <details class="info-box instructions-box">
-        <summary>📋 Click to view Instructions</summary>
-        <ul>
-            <li><strong style="color: #7c3aed;">2D to SMILES:</strong> Draw your chemical structure on the board below, then click the purple button to generate its canonical SMILES, InChIKey, and InChI strings.</li>
-            <li><strong style="color: #ea580c;">SMILES to 2D:</strong> Paste or type a valid SMILES string into the text container at the bottom, then click the orange button to automatically generate and render its 2D coordinates on the board.</li>
-        </ul>
-    </details>
 
     <div class="info-box privacy-note">
         🔒 <strong>Privacy Note:</strong> Molecular data and input strings provided by users <strong>are not transmitted, tracked, or stored on any server</strong>. This application is entirely static, served globally via GitHub Pages, and all computations run client-side in your web browser. If you want to know more, check out the <a class="info-link" href="https://github.com/petrusen/getinchi/blob/main/README.md" target="_blank">README.md</a>.
     </div>
-    
-    <div id="composer" 
-         data-widget="Kekule.Editor.Composer"
-         data-enable-style-toolbar="false"
-         data-common-tool-buttons="['undo', 'redo']"
-         data-chem-tool-buttons="['manipulate', 'erase', 'bond', 'atom', 'ring', 'charge']">
+
+    <div class="tab-bar" role="tablist">
+        <button class="tab-btn" role="tab" id="tab-2d" aria-controls="panel-2d" aria-selected="true">2D ⇄ SMILES</button>
+        <button class="tab-btn" role="tab" id="tab-3d" aria-controls="panel-3d" aria-selected="false">XYZ → 3D viewer</button>
     </div>
 
-    <div class="btn-container">
-        <button id="generate-btn" class="calc-btn btn-2d-smiles" disabled>Loading Core Engines...</button>
-        <button id="clear-btn" class="btn-clear" disabled>✕ Reset</button>
-        <button id="load-smiles-btn" class="calc-btn btn-smiles-2d" disabled>Loading Core Engines...</button>
-    </div>
-
-    <div id="status-msg" class="status-message"></div>
-
-    <div class="output-panel">
-        <div class="output-group">
-            <p style="margin: 10px 0 0 0;"><strong>SMILES (Reference / Input):</strong></p>
-            <div class="output-row">
-                <textarea id="smiles-output" class="key-display" rows="2" placeholder="Paste or generate SMILES here..."></textarea>
-                <button class="copy-btn" onclick="copyData('smiles-output', this)">📋 Copy</button>
-            </div>
-        </div>
-
-        <div class="output-group">
-            <p style="margin: 5px 0 0 0;"><strong>InChIKey:</strong></p>
-            <div class="output-row">
-                <div id="inchikey-output" class="key-display">Ready.</div>
-                <button class="copy-btn" onclick="copyData('inchikey-output', this)">📋 Copy</button>
-            </div>
-        </div>
+    <!-- ===================== 2D TAB (unchanged) ===================== -->
+    <section id="panel-2d" class="tab-panel" role="tabpanel" aria-labelledby="tab-2d">
+        <details class="info-box instructions-box">
+            <summary>📋 Click to view Instructions</summary>
+            <ul>
+                <li><strong style="color: #7c3aed;">2D to SMILES:</strong> Draw your chemical structure on the board below, then click the purple button to generate its canonical SMILES, InChIKey, and InChI strings.</li>
+                <li><strong style="color: #ea580c;">SMILES to 2D:</strong> Paste or type a valid SMILES string into the text container at the bottom, then click the orange button to automatically generate and render its 2D coordinates on the board.</li>
+            </ul>
+        </details>
         
-        <div class="output-group">
-            <p style="margin: 5px 0 0 0;"><strong>InChI:</strong></p>
-            <div class="output-row">
-                <div id="inchi-output" class="key-display">Ready.</div>
-                <button class="copy-btn" onclick="copyData('inchi-output', this)">📋 Copy</button>
+        <div id="composer" 
+             data-widget="Kekule.Editor.Composer"
+             data-enable-style-toolbar="false"
+             data-common-tool-buttons="['undo', 'redo']"
+             data-chem-tool-buttons="['manipulate', 'erase', 'bond', 'atom', 'ring', 'charge']">
+        </div>
+
+        <div class="btn-container">
+            <button id="generate-btn" class="calc-btn btn-2d-smiles" disabled>Loading Core Engines...</button>
+            <button id="clear-btn" class="btn-clear" disabled>✕ Reset</button>
+            <button id="load-smiles-btn" class="calc-btn btn-smiles-2d" disabled>Loading Core Engines...</button>
+        </div>
+
+        <div id="status-msg" class="status-message"></div>
+
+        <div class="output-panel">
+            <div class="output-group">
+                <p style="margin: 10px 0 0 0;"><strong>SMILES (Reference / Input):</strong></p>
+                <div class="output-row">
+                    <textarea id="smiles-output" class="key-display" rows="2" placeholder="Paste or generate SMILES here..."></textarea>
+                    <button class="copy-btn" onclick="copyData('smiles-output', this)">📋 Copy</button>
+                </div>
+            </div>
+
+            <div class="output-group">
+                <p style="margin: 5px 0 0 0;"><strong>InChIKey:</strong></p>
+                <div class="output-row">
+                    <div id="inchikey-output" class="key-display">Ready.</div>
+                    <button class="copy-btn" onclick="copyData('inchikey-output', this)">📋 Copy</button>
+                </div>
+            </div>
+            
+            <div class="output-group">
+                <p style="margin: 5px 0 0 0;"><strong>InChI:</strong></p>
+                <div class="output-row">
+                    <div id="inchi-output" class="key-display">Ready.</div>
+                    <button class="copy-btn" onclick="copyData('inchi-output', this)">📋 Copy</button>
+                </div>
             </div>
         </div>
-    </div>
+    </section>
+
+    <!-- ===================== 3D TAB ===================== -->
+    <section id="panel-3d" class="tab-panel" role="tabpanel" aria-labelledby="tab-3d" hidden>
+        <details class="info-box instructions-box">
+            <summary>📋 Click to view Instructions</summary>
+            <ul>
+                <li>Paste a standard <code>.xyz</code> block: atom count on line 1, a comment on line 2, then one <code>Element x y z</code> line per atom (Ångström).</li>
+                <li>Bonds are estimated from interatomic distances: two atoms are bonded when their distance is below the sum of their covalent radii (Cordero et al., 2008) plus 0.40 Å. No bond orders are assigned.</li>
+                <li>Labels follow the order of the file, 1-based (C1, O2, Fe3…), so they match Gaussian-style numbering.</li>
+                <li>Drag to rotate, scroll to zoom, right-drag (or Ctrl-drag) to pan.</li>
+            </ul>
+        </details>
+
+        <textarea id="xyz-input" rows="9" spellcheck="false" placeholder="3
+Water
+O    0.000000    0.000000    0.117300
+H    0.000000    0.757200   -0.469200
+H    0.000000   -0.757200   -0.469200"></textarea>
+
+        <div class="btn-container">
+            <button id="load-xyz-btn" class="calc-btn btn-xyz-3d">Show 3D structure</button>
+            <button id="clear-xyz-btn" class="btn-clear">✕ Reset</button>
+        </div>
+
+        <div id="xyz-status" class="status-message"></div>
+
+        <div class="viewer-toolbar">
+            <div id="xyz-caption" class="viewer-caption"></div>
+            <div class="viewer-controls">
+                <label><input type="checkbox" id="label-toggle" checked> Show atom labels</label>
+                <button id="reset-view-btn" class="small-btn">Reset view</button>
+            </div>
+        </div>
+        <div id="viewer3d">
+            <div id="viewer-empty" class="viewer-empty">Paste an .xyz block above and click “Show 3D structure”.</div>
+        </div>
+    </section>
 
     <hr style="border: 0; border-top: 1px solid #ddd; margin-top: 40px; margin-bottom: 20px;">
     <footer style="text-align: center; color: #666; font-size: 0.9em; padding-bottom: 20px;">
@@ -282,6 +454,9 @@
 </div>
 
 <script>
+    /* =====================================================================
+       2D TAB — original logic, unchanged
+       ===================================================================== */
     let rdkitModule = null;
     let composerApp = null;
 
@@ -452,6 +627,255 @@
             if (rdkitMol) rdkitMol.delete();
         }
     }
+
+    /* =====================================================================
+       TABS
+       ===================================================================== */
+    const tabs = {
+        '2d': { btn: document.getElementById('tab-2d'), panel: document.getElementById('panel-2d') },
+        '3d': { btn: document.getElementById('tab-3d'), panel: document.getElementById('panel-3d') }
+    };
+
+    function showTab(name) {
+        Object.entries(tabs).forEach(([key, t]) => {
+            const active = key === name;
+            t.btn.setAttribute('aria-selected', active ? 'true' : 'false');
+            t.panel.hidden = !active;
+        });
+        if (name === '3d') {
+            // The viewer is created only once its container is visible,
+            // otherwise WebGL measures a 0x0 canvas.
+            const v = ensureViewer();
+            if (v) { v.resize(); v.render(); }
+        }
+    }
+    tabs['2d'].btn.addEventListener('click', () => showTab('2d'));
+    tabs['3d'].btn.addEventListener('click', () => showTab('3d'));
+
+    /* =====================================================================
+       3D TAB — XYZ parsing, distance-based bonding, 3Dmol rendering
+       ===================================================================== */
+
+    // Extra distance (Å) added to the sum of covalent radii when deciding
+    // whether two atoms are bonded. Increase to catch long bonds; decrease
+    // if you see spurious bonds.
+    const BOND_TOLERANCE = 0.40;
+
+    // Covalent radii in Å, B. Cordero et al., Dalton Trans. 2008, 2832.
+    // Low-spin values for Mn, Fe, Co; sp3 value for C.
+    // Key order = atomic number order (used to read numeric element columns).
+    const COVALENT_RADII = {
+        H: 0.31, He: 0.28,
+        Li: 1.28, Be: 0.96, B: 0.84, C: 0.76, N: 0.71, O: 0.66, F: 0.57, Ne: 0.58,
+        Na: 1.66, Mg: 1.41, Al: 1.21, Si: 1.11, P: 1.07, S: 1.05, Cl: 1.02, Ar: 1.06,
+        K: 2.03, Ca: 1.76, Sc: 1.70, Ti: 1.60, V: 1.53, Cr: 1.39, Mn: 1.39, Fe: 1.32,
+        Co: 1.26, Ni: 1.24, Cu: 1.32, Zn: 1.22, Ga: 1.22, Ge: 1.20, As: 1.19, Se: 1.20,
+        Br: 1.20, Kr: 1.16,
+        Rb: 2.20, Sr: 1.95, Y: 1.90, Zr: 1.75, Nb: 1.64, Mo: 1.54, Tc: 1.47, Ru: 1.46,
+        Rh: 1.42, Pd: 1.39, Ag: 1.45, Cd: 1.44, In: 1.42, Sn: 1.39, Sb: 1.39, Te: 1.38,
+        I: 1.39, Xe: 1.40,
+        Cs: 2.44, Ba: 2.15, La: 2.07, Ce: 2.04, Pr: 2.03, Nd: 2.01, Pm: 1.99, Sm: 1.98,
+        Eu: 1.98, Gd: 1.96, Tb: 1.94, Dy: 1.92, Ho: 1.92, Er: 1.89, Tm: 1.90, Yb: 1.87,
+        Lu: 1.87, Hf: 1.75, Ta: 1.70, W: 1.62, Re: 1.51, Os: 1.44, Ir: 1.41, Pt: 1.36,
+        Au: 1.36, Hg: 1.32, Tl: 1.45, Pb: 1.46, Bi: 1.48, Po: 1.40, At: 1.50, Rn: 1.50,
+        Fr: 2.60, Ra: 2.21, Ac: 2.15, Th: 2.06, Pa: 2.00, U: 1.96, Np: 1.90, Pu: 1.87,
+        Am: 1.80, Cm: 1.69
+    };
+    const ELEMENTS_BY_Z = Object.keys(COVALENT_RADII);
+
+    const xyzInput = document.getElementById('xyz-input');
+    const xyzStatus = document.getElementById('xyz-status');
+    const xyzCaption = document.getElementById('xyz-caption');
+    const labelToggle = document.getElementById('label-toggle');
+    const viewerEmpty = document.getElementById('viewer-empty');
+
+    let viewer3d = null;
+    let currentAtoms = null;
+
+    function showXyzStatus(text, kind) {
+        xyzStatus.innerText = text;
+        xyzStatus.className = "status-message status-" + kind; // success | error | warning
+    }
+
+    function ensureViewer() {
+        if (viewer3d) return viewer3d;
+        if (typeof $3Dmol === 'undefined') {
+            showXyzStatus("Error: the 3D viewer library could not be loaded. Check your connection and reload the page.", "error");
+            return null;
+        }
+        viewer3d = $3Dmol.createViewer(document.getElementById('viewer3d'), { backgroundColor: 'white' });
+        return viewer3d;
+    }
+
+    // "C", "c", "CL", "Cl1", "Fe2" → proper symbol; "6" → "C". Returns null if no letters.
+    function normaliseSymbol(token) {
+        if (/^\d+$/.test(token)) {
+            return ELEMENTS_BY_Z[parseInt(token, 10) - 1] || null;
+        }
+        const letters = token.match(/^[A-Za-z]+/);
+        if (!letters) return null;
+        const s = letters[0];
+        return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+    }
+
+    function parseXYZ(text) {
+        const lines = text.replace(/\r/g, '').split('\n');
+        let start = 0;
+        while (start < lines.length && lines[start].trim() === '') start++;
+        if (start >= lines.length) throw new Error("Paste an .xyz block first.");
+
+        const countLine = lines[start].trim();
+        const n = Number(countLine);
+        if (!Number.isInteger(n) || n <= 0) {
+            throw new Error(`Line 1 should be the number of atoms, but it reads “${countLine.slice(0, 40)}”.`);
+        }
+        const comment = (lines[start + 1] || '').trim();
+
+        const atoms = [];
+        const unknown = new Set();
+        for (let k = 0; k < n; k++) {
+            const lineIdx = start + 2 + k;
+            const lineNo = lineIdx - start + 1; // line number counted from the atom-count line
+            const raw = lines[lineIdx];
+            if (raw === undefined || raw.trim() === '') {
+                throw new Error(`Line 1 says ${n} atoms, but only ${k} coordinate lines were found.`);
+            }
+            const parts = raw.trim().split(/\s+/);
+            if (parts.length < 4) {
+                throw new Error(`Line ${lineNo}: expected “Element x y z”, found “${raw.trim().slice(0, 60)}”.`);
+            }
+            const coords = parts.slice(1, 4).map(p => Number(p.replace(/[dD]/, 'e')));
+            if (coords.some(c => !Number.isFinite(c))) {
+                throw new Error(`Line ${lineNo}: could not read the coordinates in “${raw.trim().slice(0, 60)}”.`);
+            }
+            const elem = normaliseSymbol(parts[0]);
+            if (!elem) {
+                throw new Error(`Line ${lineNo}: “${parts[0]}” is not an element symbol.`);
+            }
+            if (COVALENT_RADII[elem] === undefined) unknown.add(elem);
+            atoms.push({ elem, x: coords[0], y: coords[1], z: coords[2] });
+        }
+
+        const extraLines = lines.slice(start + 2 + n).filter(l => l.trim() !== '').length;
+        return { atoms, comment, unknown: [...unknown], extraLines };
+    }
+
+    function perceiveBonds(atoms) {
+        const bonds = [];
+        const n = atoms.length;
+        for (let i = 0; i < n; i++) {
+            const ri = COVALENT_RADII[atoms[i].elem];
+            if (ri === undefined) continue;
+            const ai = atoms[i];
+            for (let j = i + 1; j < n; j++) {
+                const rj = COVALENT_RADII[atoms[j].elem];
+                if (rj === undefined) continue;
+                const dx = ai.x - atoms[j].x, dy = ai.y - atoms[j].y, dz = ai.z - atoms[j].z;
+                const d2 = dx * dx + dy * dy + dz * dz;
+                const maxD = ri + rj + BOND_TOLERANCE;
+                if (d2 <= maxD * maxD && d2 > 0.01) bonds.push([i, j]);
+            }
+        }
+        return bonds;
+    }
+
+    function drawLabels() {
+        if (!viewer3d) return;
+        viewer3d.removeAllLabels();
+        if (labelToggle.checked && currentAtoms) {
+            currentAtoms.forEach((a, idx) => {
+                viewer3d.addLabel(`${a.elem}${idx + 1}`, {
+                    position: { x: a.x, y: a.y, z: a.z },
+                    fontSize: 12,
+                    fontColor: 'black',
+                    backgroundColor: 'white',
+                    backgroundOpacity: 0.65,
+                    borderThickness: 0,
+                    inFront: true,
+                    alignment: 'center'
+                });
+            });
+        }
+        viewer3d.render();
+    }
+
+    function loadXYZ() {
+        const v = ensureViewer();
+        if (!v) return;
+
+        let parsed;
+        try {
+            parsed = parseXYZ(xyzInput.value);
+        } catch (err) {
+            showXyzStatus("Error: " + err.message, "error");
+            return;
+        }
+
+        const { atoms, comment, unknown, extraLines } = parsed;
+        const bonds = perceiveBonds(atoms);
+
+        // Build the atom list with explicit bonds so 3Dmol doesn't apply its own rules.
+        const atomList = atoms.map((a, idx) => ({
+            elem: a.elem, x: a.x, y: a.y, z: a.z,
+            index: idx, serial: idx + 1,
+            bonds: [], bondOrder: []
+        }));
+        bonds.forEach(([i, j]) => {
+            atomList[i].bonds.push(j); atomList[i].bondOrder.push(1);
+            atomList[j].bonds.push(i); atomList[j].bondOrder.push(1);
+        });
+
+        try {
+            v.clear();
+            const model = v.addModel();
+            model.addAtoms(atomList);
+            v.setStyle({}, {
+                stick: { radius: 0.14, colorscheme: 'Jmol' },
+                sphere: { scale: 0.25, colorscheme: 'Jmol' }
+            });
+            currentAtoms = atoms;
+            viewerEmpty.style.display = 'none';
+            v.zoomTo();
+            drawLabels();
+        } catch (err) {
+            console.error(err);
+            showXyzStatus("Error: the 3D viewer failed to draw this structure.", "error");
+            return;
+        }
+
+        xyzCaption.innerText = comment ? comment : '';
+
+        const summary = `${atoms.length} atom${atoms.length === 1 ? '' : 's'}, ${bonds.length} bond${bonds.length === 1 ? '' : 's'}`;
+        const warnings = [];
+        if (unknown.length) warnings.push(`no covalent radius for ${unknown.join(', ')}, drawn without bonds`);
+        if (extraLines) warnings.push(`${extraLines} line${extraLines === 1 ? '' : 's'} after the last atom ignored (only the first structure is shown)`);
+
+        if (warnings.length) {
+            showXyzStatus(`Loaded ${summary}. Note: ${warnings.join('; ')}.`, "warning");
+        } else {
+            showXyzStatus(`Success: loaded ${summary}.`, "success");
+        }
+    }
+
+    function clearXYZ() {
+        xyzInput.value = '';
+        xyzCaption.innerText = '';
+        xyzStatus.innerText = '';
+        xyzStatus.className = 'status-message';
+        currentAtoms = null;
+        if (viewer3d) {
+            viewer3d.clear();
+            viewer3d.render();
+        }
+        viewerEmpty.style.display = '';
+    }
+
+    document.getElementById('load-xyz-btn').addEventListener('click', loadXYZ);
+    document.getElementById('clear-xyz-btn').addEventListener('click', clearXYZ);
+    labelToggle.addEventListener('change', drawLabels);
+    document.getElementById('reset-view-btn').addEventListener('click', () => {
+        if (viewer3d && currentAtoms) { viewer3d.zoomTo(); viewer3d.render(); }
+    });
 </script>
 
 </body>
