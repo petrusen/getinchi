@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>2D structure ⇄ SMILES/InChIKey</title>
+    <title>Private In-Browser Chemistry Toolkit</title>
     
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/kekule/dist/themes/default/kekule.css" />
     <script src="https://cdn.jsdelivr.net/npm/kekule/dist/kekule.min.js?modules=chemWidget,algorithm,io"></script>
@@ -26,7 +26,12 @@
         .page-title {
             text-align: center;
             color: #1f2937;
-            margin-bottom: 25px;
+            margin-bottom: 6px;
+        }
+        .page-subtitle {
+            text-align: center;
+            color: #4b5563;
+            margin: 0 0 25px 0;
         }
         
         /* Streamlined Info Boxes */
@@ -160,6 +165,12 @@
         }
         .btn-xyz-3d:hover {
             background-color: #115e59;
+        }
+        .btn-viz-3d {
+            background-color: #1d4ed8;
+        }
+        .btn-viz-3d:hover {
+            background-color: #1e40af;
         }
         .btn-clear:hover {
             background-color: #f3f4f6;
@@ -346,7 +357,8 @@
 <body>
 
 <div class="container">
-    <h2 class="page-title">2D structure ⇄ SMILES/InChIKey</h2>
+    <h2 class="page-title">Private In-Browser Chemistry Toolkit</h2>
+    <p class="page-subtitle">Draw, convert and view molecules from any computer with a browser. Your structures never leave your device.</p>
 
     <div class="info-box privacy-note">
         🔒 <strong>Privacy Note:</strong> Molecular data and input strings provided by users <strong>are not transmitted, tracked, or stored on any server</strong>. This application is entirely static, served globally via GitHub Pages, and all computations run client-side in your web browser. If you want to know more, check out the <a class="info-link" href="https://github.com/petrusen/getinchi/blob/main/README.md" target="_blank">README.md</a>.
@@ -414,22 +426,24 @@
         <details class="info-box instructions-box">
             <summary>📋 Click to view Instructions</summary>
             <ul>
-                <li>Paste a standard <code>.xyz</code> block: atom count on line 1, a comment on line 2, then one <code>Element x y z</code> line per atom (Ångström).</li>
+                <li><strong style="color: #0f766e;">Show 3D from .xyz:</strong> paste a standard <code>.xyz</code> block: atom count on line 1, a comment on line 2, then one <code>Element x y z</code> line per atom (Ångström).</li>
+                <li><strong style="color: #1d4ed8;">Show 3D from VizChemoton:</strong> paste <a class="info-link" href="https://github.com/qcscine/vizchemoton" target="_blank" rel="noopener">VizChemoton</a> coordinates, e.g. <code>"xyz": [["O",[x,y,z]], ...]</code>. These are in Bohr and are converted to Ångström automatically (1 Bohr = 0.529177210903 Å).</li>
                 <li>Bonds are estimated from interatomic distances: two atoms are bonded when their distance is below the sum of their covalent radii (Cordero et al., 2008) plus 0.40 Å. No bond orders are assigned.</li>
                 <li>Labels follow the order of the file, 1-based (C1, O2, Fe3…), so they match Gaussian-style numbering.</li>
                 <li>Drag to rotate, scroll to zoom, right-drag (or Ctrl-drag) to pan.</li>
             </ul>
         </details>
 
-        <textarea id="xyz-input" rows="9" spellcheck="false" placeholder="3
+        <textarea id="xyz-input" rows="9" spellcheck="false" placeholder="Paste an .xyz block here…">3
 Water
 O    0.000000    0.000000    0.117300
 H    0.000000    0.757200   -0.469200
-H    0.000000   -0.757200   -0.469200"></textarea>
+H    0.000000   -0.757200   -0.469200</textarea>
 
         <div class="btn-container">
-            <button id="load-xyz-btn" class="calc-btn btn-xyz-3d">Show 3D structure</button>
+            <button id="load-xyz-btn" class="calc-btn btn-xyz-3d">Show 3D from .xyz</button>
             <button id="clear-xyz-btn" class="btn-clear">✕ Reset</button>
+            <button id="load-viz-btn" class="calc-btn btn-viz-3d">Show 3D from VizChemoton</button>
         </div>
 
         <div id="xyz-status" class="status-message"></div>
@@ -437,12 +451,12 @@ H    0.000000   -0.757200   -0.469200"></textarea>
         <div class="viewer-toolbar">
             <div id="xyz-caption" class="viewer-caption"></div>
             <div class="viewer-controls">
-                <label><input type="checkbox" id="label-toggle" checked> Show atom labels</label>
+                <label><input type="checkbox" id="label-toggle"> Show atom labels</label>
                 <button id="reset-view-btn" class="small-btn">Reset view</button>
             </div>
         </div>
         <div id="viewer3d">
-            <div id="viewer-empty" class="viewer-empty">Paste an .xyz block above and click “Show 3D structure”.</div>
+            <div id="viewer-empty" class="viewer-empty">Paste coordinates above and click one of the “Show 3D” buttons.</div>
         </div>
     </section>
 
@@ -661,6 +675,10 @@ H    0.000000   -0.757200   -0.469200"></textarea>
     // if you see spurious bonds.
     const BOND_TOLERANCE = 0.40;
 
+    // Extra zoom applied after fitting the molecule to the viewer
+    // (1 = exact fit; larger values bring the molecule closer).
+    const DEFAULT_ZOOM = 1.6;
+
     // Covalent radii in Å, B. Cordero et al., Dalton Trans. 2008, 2832.
     // Low-spin values for Mn, Fe, Co; sp3 value for C.
     // Key order = atomic number order (used to read numeric element columns).
@@ -799,15 +817,63 @@ H    0.000000   -0.757200   -0.469200"></textarea>
         viewer3d.render();
     }
 
-    function loadXYZ() {
+    const BOHR_TO_ANGSTROM = 0.529177210903;
+
+    // VizChemoton format: "xyz": [["O",[x,y,z]], ...] in Bohr.
+    // Also accepts the bare list, or a full JSON object containing an "xyz" key.
+    function parseVizChemoton(text) {
+        const t = text.trim().replace(/,\s*$/, '');
+        if (!t) throw new Error("Paste VizChemoton coordinates first.");
+
+        let data;
+        let ok = false;
+        for (const candidate of [t, '{' + t + '}']) {
+            try { data = JSON.parse(candidate); ok = true; break; } catch (e) { /* try next */ }
+        }
+        if (!ok) {
+            throw new Error('Could not read this as VizChemoton coordinates. Expected something like "xyz": [["O",[x,y,z]], ...].');
+        }
+
+        const list = Array.isArray(data) ? data : (data && data.xyz);
+        if (!Array.isArray(list) || list.length === 0) {
+            throw new Error('No "xyz" list of atoms was found in the input.');
+        }
+
+        const atoms = [];
+        const unknown = new Set();
+        list.forEach((entry, idx) => {
+            const valid = Array.isArray(entry) && entry.length >= 2 &&
+                typeof entry[0] === 'string' &&
+                Array.isArray(entry[1]) && entry[1].length === 3 &&
+                entry[1].every(c => typeof c === 'number' && Number.isFinite(c));
+            if (!valid) {
+                throw new Error(`Atom ${idx + 1}: expected ["Element",[x,y,z]], found ${JSON.stringify(entry).slice(0, 60)}.`);
+            }
+            const elem = normaliseSymbol(entry[0]);
+            if (!elem) throw new Error(`Atom ${idx + 1}: “${entry[0]}” is not an element symbol.`);
+            if (COVALENT_RADII[elem] === undefined) unknown.add(elem);
+            const [x, y, z] = entry[1].map(c => c * BOHR_TO_ANGSTROM);
+            atoms.push({ elem, x, y, z });
+        });
+
+        return {
+            atoms,
+            comment: 'VizChemoton geometry (converted from Bohr to Å)',
+            unknown: [...unknown],
+            extraLines: 0
+        };
+    }
+
+    function loadStructure(parser, looksLikeOtherFormat, otherFormatHint) {
         const v = ensureViewer();
         if (!v) return;
 
         let parsed;
         try {
-            parsed = parseXYZ(xyzInput.value);
+            parsed = parser(xyzInput.value);
         } catch (err) {
-            showXyzStatus("Error: " + err.message, "error");
+            const hint = looksLikeOtherFormat(xyzInput.value) ? " " + otherFormatHint : "";
+            showXyzStatus("Error: " + err.message + hint, "error");
             return;
         }
 
@@ -836,6 +902,7 @@ H    0.000000   -0.757200   -0.469200"></textarea>
             currentAtoms = atoms;
             viewerEmpty.style.display = 'none';
             v.zoomTo();
+            v.zoom(DEFAULT_ZOOM);
             drawLabels();
         } catch (err) {
             console.error(err);
@@ -870,11 +937,20 @@ H    0.000000   -0.757200   -0.469200"></textarea>
         viewerEmpty.style.display = '';
     }
 
-    document.getElementById('load-xyz-btn').addEventListener('click', loadXYZ);
+    document.getElementById('load-xyz-btn').addEventListener('click', () => loadStructure(
+        parseXYZ,
+        t => /^\s*[\[{"]/.test(t),
+        "This looks like VizChemoton coordinates: use the “Show 3D from VizChemoton” button."
+    ));
+    document.getElementById('load-viz-btn').addEventListener('click', () => loadStructure(
+        parseVizChemoton,
+        t => /^\s*\d+\s*\n/.test(t),
+        "This looks like a standard .xyz block: use the “Show 3D from .xyz” button."
+    ));
     document.getElementById('clear-xyz-btn').addEventListener('click', clearXYZ);
     labelToggle.addEventListener('change', drawLabels);
     document.getElementById('reset-view-btn').addEventListener('click', () => {
-        if (viewer3d && currentAtoms) { viewer3d.zoomTo(); viewer3d.render(); }
+        if (viewer3d && currentAtoms) { viewer3d.zoomTo(); viewer3d.zoom(DEFAULT_ZOOM); viewer3d.render(); }
     });
 </script>
 
